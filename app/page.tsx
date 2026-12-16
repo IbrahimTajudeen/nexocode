@@ -8,11 +8,13 @@ import Education from "@/components/sections/education"
 import Contact from "@/components/sections/contact"
 import Footer from "@/components/sections/footer"
 import GalaxyBackground from "@/components/galaxy-background"
+import ScrollStory from "@/components/scroll-story"
 
 export default function Home() {
   return (
     <main className="min-h-screen bg-background text-foreground relative">
       <GalaxyBackground />
+      <ScrollStory />
       <Navigation />
       <Hero />
       <About />

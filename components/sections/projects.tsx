@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect } from "react"
 import { motion, AnimatePresence, useInView } from "framer-motion"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -17,7 +17,48 @@ export default function Projects() {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null)
 
   const ref = useRef(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const isInView = useInView(ref, { once: true, margin: "-100px" })
+
+  useEffect(() => {
+    if (!selectedProject) return
+
+    const previousFocus = document.activeElement as HTMLElement | null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    closeButtonRef.current?.focus()
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedProject(null)
+        return
+      }
+
+      if (event.key !== "Tab" || !dialogRef.current) return
+
+      const focusableElements = dialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+      const firstElement = focusableElements[0]
+      const lastElement = focusableElements[focusableElements.length - 1]
+
+      if (event.shiftKey && document.activeElement === firstElement) {
+        event.preventDefault()
+        lastElement?.focus()
+      } else if (!event.shiftKey && document.activeElement === lastElement) {
+        event.preventDefault()
+        firstElement?.focus()
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener("keydown", handleKeyDown)
+      previousFocus?.focus()
+    }
+  }, [selectedProject])
 
   const categories = ["All", ...Array.from(new Set(projectList.map((p) => p.category)))]
   const projectTypes: { id: string; label: string }[] = [
@@ -88,15 +129,22 @@ export default function Projects() {
           transition={{ duration: 0.5, delay: 0.1 }}
           className="mb-10 space-y-5"
         >
-          <div className="relative max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search by project, technology, or domain..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-border/80 bg-card/80 text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all shadow-sm"
-            />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full max-w-md">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder="Search by project, technology, or domain..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search projects by name, technology, or domain"
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-border/80 bg-card/80 text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all shadow-sm"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              Showing <span className="font-semibold text-foreground">{filteredProjects.length}</span>{" "}
+              {filteredProjects.length === 1 ? "project" : "projects"}
+            </p>
           </div>
 
           {/* Project Type Filters */}
@@ -105,6 +153,7 @@ export default function Projects() {
               <button
                 key={type.id}
                 onClick={() => setActiveType(type.id)}
+                aria-pressed={activeType === type.id}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 border ${
                   activeType === type.id
                     ? "bg-primary text-primary-foreground border-primary shadow-sm"
@@ -122,6 +171,7 @@ export default function Projects() {
               <button
                 key={category}
                 onClick={() => setActiveCategory(category)}
+                aria-pressed={activeCategory === category}
                 className={`px-3 py-1 rounded-md text-xs transition-all duration-150 ${
                   activeCategory === category
                     ? "bg-secondary text-secondary-foreground font-semibold border border-border"
@@ -266,16 +316,27 @@ export default function Projects() {
       {/* PROJECT DETAIL MODAL */}
       <AnimatePresence>
         {selectedProject && (
-          <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+          <div
+            className="fixed inset-0 z-[70] flex items-end justify-center overflow-y-auto bg-background/80 p-0 backdrop-blur-md sm:items-center sm:p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setSelectedProject(null)
+            }}
+          >
             <motion.div
+              ref={dialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="project-dialog-title"
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
               transition={{ duration: 0.25 }}
-              className="border border-border bg-card rounded-3xl p-6 sm:p-8 max-w-xl w-full space-y-6 shadow-2xl my-8 relative"
+              className="relative my-0 max-h-[92dvh] w-full max-w-3xl space-y-6 overflow-y-auto rounded-t-3xl border border-border bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:my-8 sm:max-h-[88dvh] sm:rounded-3xl sm:p-8"
             >
               <button
+                ref={closeButtonRef}
                 onClick={() => setSelectedProject(null)}
+                aria-label="Close project details"
                 className="absolute top-5 right-5 p-2 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -289,7 +350,9 @@ export default function Projects() {
                   </Badge>
                 </div>
 
-                <h3 className="text-2xl font-black text-foreground">{selectedProject.name}</h3>
+                <h3 id="project-dialog-title" className="pr-10 text-2xl font-black text-foreground sm:text-3xl">
+                  {selectedProject.name}
+                </h3>
               </div>
 
               {selectedProject.description && (
@@ -329,7 +392,7 @@ export default function Projects() {
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                     System Architecture & Key Features
                   </h4>
-                  <ul className="space-y-2">
+                  <ul className="grid gap-2 sm:grid-cols-2">
                     {selectedProject.highlights.map((highlight, i) => (
                       <li key={i} className="text-xs text-muted-foreground flex items-start leading-relaxed bg-card/60 p-2.5 rounded-xl border border-border/40">
                         <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-1.5 mr-2 shrink-0" />
@@ -340,12 +403,12 @@ export default function Projects() {
                 </div>
               )}
 
-              <div className="pt-4 border-t border-border/60 flex flex-wrap items-center justify-end gap-3">
+              <div className="flex flex-col-reverse items-stretch justify-end gap-2 border-t border-border/60 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
                 {selectedProject.github_url && (
                   <Button
                     variant="outline"
                     size="sm"
-                    className="rounded-xl border-border bg-card/80 text-xs font-semibold"
+                    className="w-full rounded-xl border-border bg-card/80 text-xs font-semibold sm:w-auto"
                     asChild
                   >
                     <a href={selectedProject.github_url} target="_blank" rel="noopener noreferrer">
@@ -358,7 +421,7 @@ export default function Projects() {
                 {selectedProject.demo_url && (
                   <Button
                     size="sm"
-                    className="rounded-xl bg-primary text-primary-foreground hover:opacity-90 text-xs font-semibold shadow-sm"
+                    className="w-full rounded-xl bg-primary text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 sm:w-auto"
                     asChild
                   >
                     <a href={selectedProject.demo_url} target="_blank" rel="noopener noreferrer">
@@ -372,7 +435,7 @@ export default function Projects() {
                   onClick={() => setSelectedProject(null)}
                   variant="ghost"
                   size="sm"
-                  className="rounded-xl text-xs"
+                  className="w-full rounded-xl text-xs sm:w-auto"
                 >
                   Close
                 </Button>

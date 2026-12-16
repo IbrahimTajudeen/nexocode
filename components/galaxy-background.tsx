@@ -2,393 +2,344 @@
 
 import { useEffect, useRef } from "react"
 
-interface Particle {
+interface Star {
   x: number
   y: number
-  originX: number
-  originY: number
-  vx: number
-  vy: number
   size: number
+  opacity: number
   color: string
-  alpha: number
-  alphaSpeed: number
+  phase: number
+  twinkleSpeed: number
+  driftX: number
+  driftY: number
 }
 
-interface Spark {
+interface Meteor {
   x: number
   y: number
   vx: number
   vy: number
-  size: number
-  color: string
-  alpha: number
-  life: number
-  maxLife: number
+  age: number
+  duration: number
+  length: number
 }
+
+const starColors = ["#f5f8ff", "#dceaff", "#b9d8ff", "#ffe4c2", "#fff4df"]
 
 export default function GalaxyBackground() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext("2d")
-    if (!ctx) return
+    const context = canvas?.getContext("2d")
+    if (!canvas || !context) return
 
-    let animationFrameId: number
-    let width = (canvas.width = window.innerWidth)
-    let height = (canvas.height = window.innerHeight)
+    let width = window.innerWidth
+    let height = window.innerHeight
+    let pixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, 2))
+    let frameId = 0
+    let resizeTimer: ReturnType<typeof setTimeout>
+    let lastFrameAt = performance.now()
+    let reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    let nextMeteorAt = performance.now() + 2000 + Math.random() * 2500
+    const stars: Star[] = []
+    const meteors: Meteor[] = []
+    const galaxyAngle = -0.42
+    const axisX = Math.cos(galaxyAngle)
+    const axisY = Math.sin(galaxyAngle)
+    const normalX = -axisY
+    const normalY = axisX
 
-    // Medium star count: ~380 stars on desktop
-    const particleCount = Math.min(Math.floor((width * height) / 3200), 380)
-
-    const mouse = {
-      x: -1000,
-      y: -1000,
-      targetX: -1000,
-      targetY: -1000,
-      active: false,
-      blackHoleScale: 0,
-      radius: 260,
+    const randomNormal = () => {
+      const first = Math.max(Math.random(), Number.EPSILON)
+      return Math.sqrt(-2 * Math.log(first)) * Math.cos(2 * Math.PI * Math.random())
     }
 
-    const starColors = [
-      "#ffffff",
-      "#f0f9ff",
-      "#e0f2fe",
-      "#bae6fd",
-      "#7dd3fc",
-      "#38bdf8",
-      "#818cf8",
-      "#a855f7",
-      "#c084fc",
-      "#fef08a",
-    ]
-
-    const accretionColors = ["#38bdf8", "#818cf8", "#c084fc", "#f43f5e", "#ffffff"]
-
-    const particles: Particle[] = []
-    const sparks: Spark[] = []
-
-    function createParticle(randomPos = true): Particle {
+    const createStar = (): Star => {
+      const bandWidth = Math.min(width, height) * 0.17
+      const centerX = width * 0.5
+      const centerY = height * 0.5
+      const maxAlong = (Math.abs(axisX) * width + Math.abs(axisY) * height) * 0.5
       let x = Math.random() * width
       let y = Math.random() * height
 
-      if (!randomPos) {
-        // Spawn from edges when consumed by black hole
-        const side = Math.floor(Math.random() * 4)
-        if (side === 0) {
-          x = Math.random() * width
-          y = -10
-        } else if (side === 1) {
-          x = width + 10
-          y = Math.random() * height
-        } else if (side === 2) {
-          x = Math.random() * width
-          y = height + 10
-        } else {
-          x = -10
-          y = Math.random() * height
+      for (let attempt = 0; attempt < 8; attempt++) {
+        if (Math.random() > 0.72) break
+
+        const along = (Math.random() * 2 - 1) * maxAlong
+        let across = randomNormal() * bandWidth * 0.42
+        if (Math.abs(across) < bandWidth * 0.09) {
+          across += (across < 0 ? -1 : 1) * bandWidth * 0.2
+        }
+
+        const bandX = centerX + axisX * along + normalX * across
+        const bandY = centerY + axisY * along + normalY * across
+        if (bandX >= 0 && bandX <= width && bandY >= 0 && bandY <= height) {
+          x = bandX
+          y = bandY
+          break
         }
       }
+
+      const colorIndex =
+        Math.random() < 0.62
+          ? 0
+          : Math.floor(Math.random() * (starColors.length - 1)) + 1
 
       return {
         x,
         y,
-        originX: x,
-        originY: y,
-        vx: (Math.random() - 0.5) * 0.45,
-        vy: (Math.random() - 0.5) * 0.45,
-        size: Math.random() * 1.9 + 0.5,
-        color: starColors[Math.floor(Math.random() * starColors.length)],
-        alpha: Math.random() * 0.75 + 0.25,
-        alphaSpeed: (Math.random() * 0.012 + 0.003) * (Math.random() > 0.5 ? 1 : -1),
+        size: Math.pow(Math.random(), 3) * 1.8 + 0.35,
+        opacity: Math.random() * 0.58 + 0.24,
+        color: starColors[colorIndex],
+        phase: Math.random() * Math.PI * 2,
+        twinkleSpeed: Math.random() * 0.7 + 0.2,
+        driftX: -(1.5 + Math.random() * 3.5),
+        driftY: (Math.random() - 0.5) * 1.5,
       }
     }
 
-    for (let i = 0; i < particleCount; i++) {
-      particles.push(createParticle(true))
+    const resizeCanvas = () => {
+      width = window.innerWidth
+      height = window.innerHeight
+      pixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, 2))
+      canvas.width = Math.round(width * pixelRatio)
+      canvas.height = Math.round(height * pixelRatio)
+      canvas.style.width = `${width}px`
+      canvas.style.height = `${height}px`
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+
+      stars.length = 0
+      const starCount = Math.min(1500, Math.max(320, Math.round((width * height) / 1450)))
+      for (let index = 0; index < starCount; index++) {
+        stars.push(createStar())
+      }
+    }
+
+    const drawNebula = () => {
+      const centerX = width * 0.5
+      const centerY = height * 0.5
+      const bandWidth = Math.min(width, height) * 0.22
+      const bandLength = Math.hypot(width, height) * 1.2
+
+      context.save()
+      context.globalCompositeOperation = "screen"
+      context.translate(centerX, centerY)
+      context.rotate(galaxyAngle)
+
+      const band = context.createLinearGradient(0, -bandWidth, 0, bandWidth)
+      band.addColorStop(0, "rgba(54, 75, 135, 0)")
+      band.addColorStop(0.28, "rgba(63, 83, 145, 0.055)")
+      band.addColorStop(0.5, "rgba(76, 91, 157, 0.18)")
+      band.addColorStop(0.72, "rgba(55, 74, 132, 0.055)")
+      band.addColorStop(1, "rgba(48, 65, 118, 0)")
+      context.fillStyle = band
+      context.fillRect(-bandLength / 2, -bandWidth, bandLength, bandWidth * 2)
+
+      const clouds = [
+        { position: -0.28, offset: -0.12, color: "rgba(72, 104, 190, 0.3)" },
+        { position: 0.04, offset: 0.08, color: "rgba(93, 79, 160, 0.27)" },
+        { position: 0.34, offset: -0.04, color: "rgba(70, 121, 164, 0.25)" },
+        { position: 0.58, offset: 0.13, color: "rgba(169, 112, 76, 0.12)" },
+      ]
+
+      for (const cloud of clouds) {
+        const cloudX = cloud.position * bandLength
+        const cloudY = cloud.offset * bandWidth
+        const radius = bandWidth * 0.95
+        const glow = context.createRadialGradient(cloudX, cloudY, 0, cloudX, cloudY, radius)
+        glow.addColorStop(0, cloud.color)
+        glow.addColorStop(0.48, cloud.color.replace(/[\d.]+\)$/, "0.035)"))
+        glow.addColorStop(1, "rgba(0, 0, 0, 0)")
+        context.fillStyle = glow
+        context.fillRect(cloudX - radius, cloudY - radius, radius * 2, radius * 2)
+      }
+
+      context.restore()
+
+      context.save()
+      context.globalCompositeOperation = "source-over"
+      context.translate(centerX, centerY)
+      context.rotate(galaxyAngle)
+      context.strokeStyle = "rgba(2, 6, 16, 0.2)"
+      context.lineWidth = bandWidth * 0.08
+      context.lineCap = "round"
+      context.beginPath()
+      context.moveTo(-bandLength * 0.55, -bandWidth * 0.03)
+      context.bezierCurveTo(
+        -bandLength * 0.18,
+        bandWidth * 0.14,
+        bandLength * 0.16,
+        -bandWidth * 0.13,
+        bandLength * 0.55,
+        bandWidth * 0.02
+      )
+      context.stroke()
+      context.restore()
+    }
+
+    const drawStar = (star: Star, time: number, deltaSeconds: number) => {
+      if (!reducedMotion) {
+        star.x += star.driftX * deltaSeconds
+        star.y += star.driftY * deltaSeconds
+        if (star.x < -2) star.x = width + 2
+        if (star.x > width + 2) star.x = -2
+        if (star.y < -2) star.y = height + 2
+        if (star.y > height + 2) star.y = -2
+      }
+
+      const twinkle = reducedMotion
+        ? 1
+        : 0.84 + Math.sin(time * star.twinkleSpeed + star.phase) * 0.16
+      const opacity = star.opacity * twinkle
+
+      if (star.size > 1.55) {
+        const glowRadius = star.size * 5
+        const glow = context.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowRadius)
+        glow.addColorStop(0, "rgba(221, 235, 255, 0.2)")
+        glow.addColorStop(1, "rgba(221, 235, 255, 0)")
+        context.globalAlpha = opacity
+        context.fillStyle = glow
+        context.beginPath()
+        context.arc(star.x, star.y, glowRadius, 0, Math.PI * 2)
+        context.fill()
+      }
+
+      context.globalAlpha = opacity
+      context.fillStyle = star.color
+      context.beginPath()
+      context.arc(star.x, star.y, star.size, 0, Math.PI * 2)
+      context.fill()
+    }
+
+    const drawMeteor = (meteor: Meteor) => {
+      const progress = meteor.age / meteor.duration
+      const opacity = Math.sin(progress * Math.PI)
+      const speed = Math.hypot(meteor.vx, meteor.vy)
+      const tailX = meteor.x - (meteor.vx / speed) * meteor.length
+      const tailY = meteor.y - (meteor.vy / speed) * meteor.length
+      const trail = context.createLinearGradient(tailX, tailY, meteor.x, meteor.y)
+      trail.addColorStop(0, "rgba(151, 199, 255, 0)")
+      trail.addColorStop(0.75, `rgba(186, 218, 255, ${opacity * 0.35})`)
+      trail.addColorStop(1, `rgba(255, 255, 255, ${opacity})`)
+
+      context.strokeStyle = trail
+      context.lineWidth = 1.4
+      context.lineCap = "round"
+      context.beginPath()
+      context.moveTo(tailX, tailY)
+      context.lineTo(meteor.x, meteor.y)
+      context.stroke()
+
+      context.fillStyle = `rgba(255, 255, 255, ${opacity})`
+      context.beginPath()
+      context.arc(meteor.x, meteor.y, 1.5, 0, Math.PI * 2)
+      context.fill()
+    }
+
+    const drawFrame = (timestamp: number, deltaSeconds: number) => {
+      const time = timestamp / 1000
+      context.clearRect(0, 0, width, height)
+      drawNebula()
+
+      for (const star of stars) {
+        drawStar(star, time, deltaSeconds)
+      }
+
+      context.globalAlpha = 1
+      if (reducedMotion) return
+
+      if (timestamp >= nextMeteorAt) {
+        const speed = 440 + Math.random() * 320
+        const angle = 0.42 + Math.random() * 0.35
+        meteors.push({
+          x: Math.random() * width * 0.8,
+          y: Math.random() * height * 0.45,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          age: 0,
+          duration: 0.8 + Math.random() * 0.5,
+          length: 90 + Math.random() * 100,
+        })
+        nextMeteorAt = timestamp + 5000 + Math.random() * 5000
+      }
+
+      for (let index = meteors.length - 1; index >= 0; index--) {
+        const meteor = meteors[index]
+        meteor.age += deltaSeconds
+        meteor.x += meteor.vx * deltaSeconds
+        meteor.y += meteor.vy * deltaSeconds
+
+        if (meteor.age >= meteor.duration) {
+          meteors.splice(index, 1)
+        } else {
+          drawMeteor(meteor)
+        }
+      }
+    }
+
+    const animate = (timestamp: number) => {
+      const deltaSeconds = Math.min((timestamp - lastFrameAt) / 1000, 0.05)
+      lastFrameAt = timestamp
+      drawFrame(timestamp, deltaSeconds)
+      if (!reducedMotion && !document.hidden) {
+        frameId = window.requestAnimationFrame(animate)
+      } else {
+        frameId = 0
+      }
+    }
+
+    const startAnimation = () => {
+      if (frameId) window.cancelAnimationFrame(frameId)
+      frameId = 0
+      lastFrameAt = performance.now()
+      if (!document.hidden) animate(performance.now())
     }
 
     const handleResize = () => {
-      if (!canvas) return
-      width = canvas.width = window.innerWidth
-      height = canvas.height = window.innerHeight
+      clearTimeout(resizeTimer)
+      resizeTimer = setTimeout(() => {
+        resizeCanvas()
+        startAnimation()
+      }, 120)
     }
 
-    const handleMouseMove = (e: MouseEvent) => {
-      mouse.targetX = e.clientX
-      mouse.targetY = e.clientY
-      mouse.active = true
-    }
-
-    const handleMouseLeave = () => {
-      mouse.active = false
-    }
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length > 0) {
-        mouse.targetX = e.touches[0].clientX
-        mouse.targetY = e.touches[0].clientY
-        mouse.active = true
-      }
-    }
-
-    const handleTouchEnd = () => {
-      mouse.active = false
-    }
-
-    window.addEventListener("resize", handleResize)
-    window.addEventListener("mousemove", handleMouseMove)
-    window.addEventListener("mouseleave", handleMouseLeave)
-    window.addEventListener("touchmove", handleTouchMove)
-    window.addEventListener("touchend", handleTouchEnd)
-
-    let accretionRotation = 0
-
-    const animate = () => {
-      ctx.clearRect(0, 0, width, height)
-
-      // Smooth lerp mouse position
-      if (mouse.x === -1000) {
-        mouse.x = mouse.targetX
-        mouse.y = mouse.targetY
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        window.cancelAnimationFrame(frameId)
+        frameId = 0
       } else {
-        mouse.x += (mouse.targetX - mouse.x) * 0.15
-        mouse.y += (mouse.targetY - mouse.y) * 0.15
+        startAnimation()
       }
-
-      // Smooth black hole activation scale
-      const targetScale = mouse.active ? 1 : 0
-      mouse.blackHoleScale += (targetScale - mouse.blackHoleScale) * 0.08
-
-      const bhScale = mouse.blackHoleScale
-      const singularityRadius = 16 * bhScale
-      const gravRadius = mouse.radius * Math.max(bhScale, 0.1)
-
-      accretionRotation += 0.03
-
-      // 1. Draw Stars & Physics
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i]
-
-        // Twinkle effect
-        p.alpha += p.alphaSpeed
-        if (p.alpha >= 0.95 || p.alpha <= 0.2) {
-          p.alphaSpeed = -p.alphaSpeed
-        }
-
-        const dx = mouse.x - p.x
-        const dy = mouse.y - p.y
-        const dist = Math.sqrt(dx * dx + dy * dy)
-
-        let isPulled = false
-
-        if (bhScale > 0.05 && dist < gravRadius && dist > 0) {
-          isPulled = true
-          const normalizedDist = dist / gravRadius
-          const force = Math.pow(1 - normalizedDist, 1.6)
-
-          const angle = Math.atan2(dy, dx)
-          // Radial pull force towards black hole core
-          const pullSpeed = force * 4.5 * (1 + bhScale * 0.5)
-          // Tangential accretion swirl force (vortex effect)
-          const swirlSpeed = force * 3.2
-
-          p.x += Math.cos(angle) * pullSpeed + Math.cos(angle + Math.PI / 2) * swirlSpeed
-          p.y += Math.sin(angle) * pullSpeed + Math.sin(angle + Math.PI / 2) * swirlSpeed
-
-          // Event Horizon Absorption
-          if (dist < singularityRadius + 4 && bhScale > 0.3) {
-            // Spawn sparks when swallowed
-            for (let s = 0; s < 3; s++) {
-              const sparkAngle = Math.random() * Math.PI * 2
-              const sparkSpeed = Math.random() * 2 + 1
-              sparks.push({
-                x: p.x,
-                y: p.y,
-                vx: Math.cos(sparkAngle) * sparkSpeed,
-                vy: Math.sin(sparkAngle) * sparkSpeed,
-                size: Math.random() * 1.5 + 0.8,
-                color: accretionColors[Math.floor(Math.random() * accretionColors.length)],
-                alpha: 1,
-                life: 0,
-                maxLife: Math.random() * 15 + 10,
-              })
-            }
-
-            // Respawn star at outer boundaries
-            particles[i] = createParticle(false)
-            continue
-          }
-        } else {
-          // Normal drifting motion when outside black hole influence
-          p.x += p.vx
-          p.y += p.vy
-
-          // Gentle return to home origin
-          const homeDx = p.originX - p.x
-          const homeDy = p.originY - p.y
-          p.x += homeDx * 0.008
-          p.y += homeDy * 0.008
-
-          // Screen boundary wrap
-          if (p.x < -20) p.x = width + 20
-          if (p.x > width + 20) p.x = -20
-          if (p.y < -20) p.y = height + 20
-          if (p.y > height + 20) p.y = -20
-        }
-
-        // Render Star with dynamic stretch/tail when being pulled into Black Hole
-        ctx.save()
-        ctx.globalAlpha = Math.min(Math.max(p.alpha, 0.1), 1)
-
-        if (isPulled && dist < 140) {
-          // Gravitational Lensing stretch towards singularity
-          const tailLen = Math.min((140 - dist) * 0.15, 12)
-          const angle = Math.atan2(dy, dx)
-
-          ctx.strokeStyle = p.color
-          ctx.lineWidth = p.size
-          ctx.lineCap = "round"
-          ctx.beginPath()
-          ctx.moveTo(p.x, p.y)
-          ctx.lineTo(p.x + Math.cos(angle) * tailLen, p.y + Math.sin(angle) * tailLen)
-          ctx.stroke()
-        } else {
-          // Standard star rendering
-          ctx.fillStyle = p.color
-          if (p.size > 1.4) {
-            ctx.shadowBlur = 8
-            ctx.shadowColor = p.color
-          }
-          ctx.beginPath()
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
-          ctx.fill()
-        }
-        ctx.restore()
-      }
-
-      // 2. Render Accretion Sparks (consumed star energy)
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        const s = sparks[i]
-        s.x += s.vx
-        s.y += s.vy
-        s.life++
-        s.alpha = 1 - s.life / s.maxLife
-
-        if (s.life >= s.maxLife) {
-          sparks.splice(i, 1)
-          continue
-        }
-
-        ctx.save()
-        ctx.globalAlpha = s.alpha
-        ctx.fillStyle = s.color
-        ctx.beginPath()
-        ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.restore()
-      }
-
-      // 3. Render Black Hole at Cursor Position
-      if (bhScale > 0.01) {
-        ctx.save()
-        ctx.translate(mouse.x, mouse.y)
-
-        // Layer 1: Gravitational Lensing Ambient Glow (Outer aura)
-        const outerGrad = ctx.createRadialGradient(0, 0, singularityRadius, 0, 0, 180 * bhScale)
-        outerGrad.addColorStop(0, "rgba(56, 189, 248, 0.35)")
-        outerGrad.addColorStop(0.2, "rgba(168, 85, 247, 0.2)")
-        outerGrad.addColorStop(0.5, "rgba(59, 130, 246, 0.08)")
-        outerGrad.addColorStop(1, "rgba(0, 0, 0, 0)")
-
-        ctx.fillStyle = outerGrad
-        ctx.beginPath()
-        ctx.arc(0, 0, 180 * bhScale, 0, Math.PI * 2)
-        ctx.fill()
-
-        // Layer 2: Swirling Accretion Disk Ring
-        ctx.rotate(accretionRotation)
-
-        // Draw double swirling photon arcs
-        for (let arcIndex = 0; arcIndex < 3; arcIndex++) {
-          const arcAngle = (arcIndex * Math.PI * 2) / 3
-          const rInner = singularityRadius * 1.1 + 4
-          const rOuter = singularityRadius * 1.8 + 10
-
-          const ringGrad = ctx.createLinearGradient(
-            Math.cos(arcAngle) * rInner,
-            Math.sin(arcAngle) * rInner,
-            Math.cos(arcAngle + 1.2) * rOuter,
-            Math.sin(arcAngle + 1.2) * rOuter
-          )
-          ringGrad.addColorStop(0, "rgba(56, 189, 248, 0.9)")
-          ringGrad.addColorStop(0.5, "rgba(192, 132, 252, 0.8)")
-          ringGrad.addColorStop(1, "rgba(244, 63, 94, 0.1)")
-
-          ctx.strokeStyle = ringGrad
-          ctx.lineWidth = 3.5 * bhScale
-          ctx.lineCap = "round"
-          ctx.beginPath()
-          ctx.arc(0, 0, rInner + arcIndex * 4 * bhScale, arcAngle, arcAngle + 1.4)
-          ctx.stroke()
-        }
-
-        // Layer 3: Photon Event Horizon Ring (Bright Edge)
-        ctx.rotate(-accretionRotation * 1.5) // Counter-rotate photon ring
-        ctx.shadowBlur = 16 * bhScale
-        ctx.shadowColor = "#38bdf8"
-        ctx.strokeStyle = "#e0f2fe"
-        ctx.lineWidth = 2.5 * bhScale
-        ctx.beginPath()
-        ctx.arc(0, 0, singularityRadius * 1.15, 0, Math.PI * 2)
-        ctx.stroke()
-
-        // Layer 4: Deep Black Hole Event Horizon Singularity (Dark Core)
-        ctx.shadowBlur = 0
-        const holeGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, singularityRadius)
-        holeGrad.addColorStop(0, "#000000")
-        holeGrad.addColorStop(0.85, "#030712")
-        holeGrad.addColorStop(1, "#0f172a")
-
-        ctx.fillStyle = holeGrad
-        ctx.beginPath()
-        ctx.arc(0, 0, singularityRadius, 0, Math.PI * 2)
-        ctx.fill()
-
-        // Layer 5: High-Precision Core Pointer Dot (Cursor Center)
-        ctx.fillStyle = "#38bdf8"
-        ctx.shadowBlur = 8
-        ctx.shadowColor = "#38bdf8"
-        ctx.beginPath()
-        ctx.arc(0, 0, 2.2 * bhScale, 0, Math.PI * 2)
-        ctx.fill()
-
-        ctx.restore()
-      }
-
-      animationFrameId = requestAnimationFrame(animate)
     }
 
-    animate()
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const handleMotionPreferenceChange = (event: MediaQueryListEvent) => {
+      reducedMotion = event.matches
+      if (reducedMotion) meteors.length = 0
+      startAnimation()
+    }
+
+    resizeCanvas()
+    startAnimation()
+    window.addEventListener("resize", handleResize)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    motionPreference.addEventListener("change", handleMotionPreferenceChange)
 
     return () => {
       window.removeEventListener("resize", handleResize)
-      window.removeEventListener("mousemove", handleMouseMove)
-      window.removeEventListener("mouseleave", handleMouseLeave)
-      window.removeEventListener("touchmove", handleTouchMove)
-      window.removeEventListener("touchend", handleTouchEnd)
-      cancelAnimationFrame(animationFrameId)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+      motionPreference.removeEventListener("change", handleMotionPreferenceChange)
+      clearTimeout(resizeTimer)
+      window.cancelAnimationFrame(frameId)
     }
   }, [])
 
   return (
     <canvas
       ref={canvasRef}
-      className="fixed inset-0 pointer-events-none z-0 block w-full h-full opacity-85"
+      aria-hidden="true"
+      className="fixed inset-0 z-0 block h-full w-full pointer-events-none opacity-85"
     />
   )
 }
-
